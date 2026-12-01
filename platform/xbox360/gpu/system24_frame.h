@@ -71,6 +71,8 @@ public:
     bool band_dirty(unsigned copy, unsigned texture, unsigned band) const { return dirty_[copy].bands[texture][band]; }
     bool palette_dirty(unsigned copy) const { return dirty_[copy].palette; }
     void taken(unsigned copy) { dirty_[copy] = Dirty{}; }
+    // Has GPU copy `copy` take band `band` of `texture` again (its memory found different: System24Xenos).
+    void mark_dirty(unsigned copy, unsigned texture, unsigned band) { dirty_[copy].bands[texture][band] = true; }
 
 private:
     struct Dirty {
