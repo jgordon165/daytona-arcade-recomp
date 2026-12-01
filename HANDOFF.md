@@ -1,5 +1,20 @@
 # Handoff
 
+## Xbox 360: the demo's sky artifacts after a few minutes; a check of the GPU's textures (2026-11-30)
+
+Console photos: after a few minutes of the demo, cells about 16x8 native pixels in a regular diagonal lattice
+across the sky show pieces of other pictures (road, rock, a yellow and black stripe), and at times the clouds
+are gone. Not reproduced off the console: over 25,000 attract frames the CPU's System 24 texels and both
+modelled GPU copies match a fresh rebuild exactly (scratch tool), the band and whole uploads give the same
+tiled memory (xsdk's texture.c under qemu-ppc), no texture upload writes past its size_bytes (all R8G8 sizes
+and levels the sources use), and x360gpucheck's GPU model matches the CPU renderer over the same frames. A
+lattice of 512-byte cells points at GPU memory or its caches. So the build now checks: each frame one 8-line
+band of the 2D layers' copy just written, and one 8-row strip of a Model 2 texture in the pool, read back
+from GPU memory (`xsdk_texture_download_rows`) and compared with what was written. A difference goes in the
+log (the first 20 of each, with where and the values) and is written again; the 2d and gpu log lines count
+the checks and differences. Different memory means something else writes there; none, with the artifacts
+showing, means the GPU reads stale data (its caches) rather than wrong memory.
+
 ## Xbox 360: saves and the perf log written off the main loop (2026-11-30)
 
 Console log (40 minutes): about every ten seconds one gap of 70-100 ms between shown frames, with a sound

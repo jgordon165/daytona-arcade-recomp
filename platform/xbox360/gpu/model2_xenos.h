@@ -22,6 +22,9 @@ namespace x360 {
 struct Model2GpuStats {
     uint64_t build_us = 0, upload_us = 0; // the CPU's time: making the frame, then writing it for the GPU
     unsigned uploaded_sources = 0, pool_resets = 0, dropped_triangles = 0;
+    // The check of the pool (draw): 8-row strips of a texture's base level read back and compared with its
+    // source, and those found different (written again).
+    unsigned checked = 0, mismatched = 0;
 };
 
 class Model2Xenos {

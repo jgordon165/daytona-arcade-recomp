@@ -777,16 +777,16 @@ std::string App::run() {
                     const auto &f = gpu_.frame().stats();
                     disk_.log("gpu: per shown frame: build %.2f ms, writes %.2f ms; last frame %u polygons "
                                    "(%u drawn), %u batches, %u palette rows, %zu sources; %u textures made, %u pool "
-                                   "restarts, %u triangles dropped",
+                                   "restarts, %u triangles dropped; pool check %u strips, %u different",
                                    double(g.build_us) / m / 1e3, double(g.upload_us) / m / 1e3, f.polys_in, f.polys_out,
                                    f.batches, f.palette_rows, gpu_.frame().source_count(), g.uploaded_sources,
-                                   g.pool_resets, g.dropped_triangles);
+                                   g.pool_resets, g.dropped_triangles, g.checked, g.mismatched);
                     gpu_.clear_timing();
                     const auto &l = layers_.stats();
                     if (layers_.is_open())
                         disk_.log("2d: per shown frame: prepare %.2f ms, %.1f rects, %.1f tiles and %.1f bands "
-                                       "rewritten", double(l.prepare_us) / m / 1e3, l.rects / m, l.tiles / m,
-                                       l.bands / m);
+                                       "rewritten; copy check %u bands, %u different", double(l.prepare_us) / m / 1e3,
+                                       l.rects / m, l.tiles / m, l.bands / m, l.checked, l.mismatched);
                     layers_.clear_timing();
                     std::snprintf(perf_, sizeof perf_, "%.1f fps (57.5)  GPU 3D: CPU side %.1f ms  frame %.1f ms  "
                                   "%u sound gaps", frames_ / seconds, double(g.build_us + g.upload_us) / m / 1e3,

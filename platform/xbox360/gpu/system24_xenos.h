@@ -19,6 +19,9 @@ namespace x360 {
 struct System24GpuStats {
     uint64_t prepare_us = 0; // the CPU's time: tiles, rectangles, uploads
     unsigned tiles = 0, bands = 0, rects = 0; // summed till clear_timing
+    // The check of the GPU's copies (draw_back): bands read back and compared with the CPU's texels, the
+    // ones found different (and written again), since the game started.
+    unsigned checked = 0, mismatched = 0;
 };
 
 class System24Xenos {
@@ -38,11 +41,12 @@ public:
     void draw_front();
     void set_tone(const Tone &tone) { texels_.set_tone(tone); }
     const System24GpuStats &stats() const { return stats_; }
-    void clear_timing() { stats_ = {}; }
+    void clear_timing() { stats_.prepare_us = 0, stats_.tiles = stats_.bands = stats_.rects = 0; }
 
 private:
     struct State;
     void draw_runs(bool front);
+    void check_copy(uint32_t copy);
     State *s_ = nullptr;
     System24Frame frame_;
     System24Texels texels_;

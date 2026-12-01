@@ -11,6 +11,7 @@
 #include DAYTONA_SHADERS_HEADER
 
 #include <chrono>
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -68,6 +69,9 @@ struct Model2Xenos::State {
     bool palette_made[kBuffers]{};
     volatile uint32_t *vertices[kBuffers]{};
     uint32_t next = 0;
+    size_t check_id = 0;            // the pool's check: the next source and strip of its base level
+    uint32_t check_row = 0;
+    std::vector<uint8_t> readback;
 
     // Lets the GPU finish everything queued, then empties the pool.
     void empty_pool() {
@@ -195,6 +199,34 @@ void Model2Xenos::draw(const rt::Video &video) {
         s.pool_used = at + texture.size_bytes;
         s.uploaded[id] = 1;
         ++stats_.uploaded_sources;
+    }
+    // One 8-row strip of an uploaded texture's base level read back and compared with its source (as the 2D
+    // layers' check, gpu/system24_xenos.cpp); one found different goes in the log and is written again.
+    for (size_t tries = 0; tries < sources && !full; ++tries) {
+        if (s.check_id >= sources) s.check_id = 0, s.check_row = 0;
+        if (s.uploaded[s.check_id] != 1) { ++s.check_id, s.check_row = 0; continue; }
+        const GpuSource &src = frame_.source(int(s.check_id));
+        const uint32_t rows = std::min(8u, src.height - s.check_row), row_bytes = src.width * 2;
+        s.readback.resize(size_t(rows) * row_bytes);
+        xsdk_texture_download_rows(&s.textures[s.check_id], 0, s.check_row, rows, s.readback.data(), row_bytes);
+        const uint8_t *want = &src.texels[size_t(s.check_row) * row_bytes];
+        ++stats_.checked;
+        if (std::memcmp(s.readback.data(), want, s.readback.size()) != 0) {
+            size_t first = 0;
+            while (s.readback[first] == want[first]) ++first;
+            if (++stats_.mismatched <= 20)
+                xsdk_log_write("gpu renderer: source %zu (%ux%u) rows %u-%u differ in GPU memory, first at byte %zu: "
+                               "0x%02X, not 0x%02X", s.check_id, unsigned(src.width), unsigned(src.height),
+                               unsigned(s.check_row), unsigned(s.check_row + rows - 1), first,
+                               unsigned(s.readback[first]), unsigned(want[first]));
+            for (uint32_t level = 0; level < src.levels; ++level)
+                xsdk_texture_upload(&s.textures[s.check_id], level, &src.texels[src.level_offset(level)],
+                                    src.level_width(level) * 2);
+            xsdk_gpu_invalidate(s.textures[s.check_id].address, s.textures[s.check_id].size_bytes);
+        }
+        s.check_row += 8;
+        if (s.check_row >= src.height) ++s.check_id, s.check_row = 0;
+        break;
     }
     if (full) // this frame draws what fits; the next makes every source again into an empty pool (below)
         xsdk_log_write("gpu renderer: the texture pool is full (%zu sources): starting it again", sources);

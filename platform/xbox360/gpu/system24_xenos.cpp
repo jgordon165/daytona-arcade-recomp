@@ -52,6 +52,8 @@ struct System24Xenos::State {
     uint32_t backdrop_first = 0;    // this frame's vertices: the backdrop quad, then each run's rectangles
     std::vector<uint32_t> run_first, run_count;
     std::vector<float> staging;
+    uint32_t check_at = 0;          // the next band to check: texture * kBands + band
+    std::vector<uint32_t> readback; // a band read back from GPU memory
 };
 
 System24Xenos::System24Xenos() = default;
@@ -162,6 +164,7 @@ void System24Xenos::draw_back(const rt::Video &video) {
         xsdk_gpu_invalidate(s.palette[c].address, s.palette[c].size_bytes);
     }
     texels_.taken(c);
+    check_copy(c);
 
     // The rectangles, as two triangles each: native pixels to clip space (the polygons' viewport).
     frame_.build(video);
@@ -212,6 +215,31 @@ void System24Xenos::draw_back(const rt::Video &video) {
     xsdk_gpu_set_vertices(0, xsdk_gpu_address(out), 6 * kVertexBytes);
     xsdk_gpu_draw(XSDK_PRIMITIVE_TRIANGLE_LIST, 6);
     draw_runs(false);
+}
+
+// A band of this frame's copy, read back from GPU memory and compared with the CPU's texels it was given: the
+// console showed tile-sized cells of other pictures in the cloud layer after a few minutes of the demo, which
+// the CPU's texels and the uploads don't do off the console. A different band goes in the log (the first few)
+// and is written again at the copy's next turn. One band (16 KB) a frame: every band of both copies in 17 s.
+void System24Xenos::check_copy(uint32_t c) {
+    State &s = *s_;
+    const uint32_t t = s.check_at / System24Texels::kBands, band = s.check_at % System24Texels::kBands;
+    s.check_at = (s.check_at + 1) % (System24Texels::kTextures * System24Texels::kBands);
+    const uint32_t words = 8 * System24Texels::kSize;
+    s.readback.resize(words);
+    xsdk_texture_download_rows(&s.textures[c][t], 0, band * 8, 8, s.readback.data(), System24Texels::kSize * 4);
+    const uint32_t *want = texels_.texels(t) + size_t(band) * words;
+    ++stats_.checked;
+    uint32_t differ = 0, first = 0;
+    for (uint32_t i = 0; i < words; ++i)
+        if (s.readback[i] != want[i] && !differ++) first = i;
+    if (!differ) return;
+    if (++stats_.mismatched <= 20)
+        xsdk_log_write("2d layers: copy %u texture %u band %u: %u of %u texels differ in GPU memory, first at "
+                       "(%u, %u): 0x%08X, not 0x%08X", unsigned(c), unsigned(t), unsigned(band), unsigned(differ),
+                       unsigned(words), unsigned(first % System24Texels::kSize), unsigned(band * 8 + first / System24Texels::kSize),
+                       unsigned(s.readback[first]), unsigned(want[first]));
+    texels_.mark_dirty(c, t, band);
 }
 
 void System24Xenos::draw_front() {
